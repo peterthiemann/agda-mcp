@@ -122,6 +122,11 @@ the standard library.
 These commands install the published npm version; see
 [INSTALL.md](INSTALL.md) for plugin installation and local-package testing.
 
+For Codex, prefer the [dedicated pinned launcher](INSTALL.md#install--pin-reliable-codex-launcher):
+install `agda-mcp@0.5.1` outside your checkouts and launch its absolute entry point
+with Node. This avoids `npx` resolving an old global executable when run inside
+a matching source checkout; verify the live connection after changing launchers.
+
 Install the CLI globally:
 
 ```sh

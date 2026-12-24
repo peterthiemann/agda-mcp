@@ -12,16 +12,91 @@ access and npm registry access are needed to populate the npm cache.
 For development versions not yet published to npm, use the local tarball
 checks below before distributing a plugin with a new version pin.
 
-The exact launch command is:
+The portable plugin's `mcp.json` launches the server with:
 
 ```sh
 npx --yes agda-mcp@0.5.1 --dynamic-workspaces
 ```
 
 The npm version is pinned, rather than following `latest`; npm resolves its
-transitive dependencies. This is not a fully locked offline distribution.
+transitive dependencies. This is not a fully locked offline distribution. For
+a reliable machine-local Codex launcher that bypasses npm executable lookup,
+use the dedicated installation below instead of the portable `npx` command.
 The server defaults to previews; the skill prefers explicit `apply:true` for
 incremental proof development and `apply:false` for requested previews.
+
+## `install && pin`: reliable Codex launcher
+
+Install the exact release into a dedicated directory outside your source
+checkouts. These commands use a POSIX shell and do not replace a global
+`agda-mcp` installation:
+
+```sh
+agda_mcp_install="$HOME/.codex/mcp/agda-mcp-0.5.1"
+npm install --prefix "$agda_mcp_install" --ignore-scripts --no-audit --no-fund \
+  --save-exact agda-mcp@0.5.1
+
+command -v node
+node "$agda_mcp_install/node_modules/agda-mcp/dist/index.js" --version
+# Expected: 0.5.1
+```
+
+The dedicated directory contains `package.json`, `package-lock.json`, and
+`node_modules`. Retain its lockfile; `npm ci --prefix "$agda_mcp_install"`
+reinstalls its locked dependency tree. Internet access is needed for an initial
+install or reinstall unless the required packages are already cached.
+
+In `~/.codex/config.toml`, edit the existing Agda entry (or add it if absent).
+Use the absolute Node.js executable path printed above and the absolute path
+to the installed entry point; replace the placeholders rather than pasting them
+literally. Do not put `$HOME` or `~` in these TOML strings: they are not shell
+commands and should not rely on shell expansion.
+
+```toml
+[mcp_servers.agda]
+command = "/absolute/path/to/node"
+args = [
+  "/absolute/path/to/.codex/mcp/agda-mcp-0.5.1/node_modules/agda-mcp/dist/index.js",
+  "--dynamic-workspaces",
+]
+```
+
+Keep existing environment settings and other server entries. If you already
+use `--apply-edits`, retain that argument to preserve your mutation policy;
+otherwise the default remains preview-only. A client using JSON configuration
+can use the same `command` and `args` in its Agda server entry. Avoid enabling
+both this entry and a plugin-provided Agda connection at once.
+
+This starts the installed JavaScript file directly with Node, so neither the
+project's package metadata nor an older `agda-mcp` on PATH selects the server
+executable. Keep these absolute paths as local configuration; the distributable
+plugin retains its portable npm launcher.
+
+### `diagnose`: an old executable despite an npm version pin
+
+`npx` / `npm exec` uses the current project and available executables when
+resolving a command; see [npm's command-resolution documentation](https://docs.npmjs.com/cli/v11/commands/npm-exec/).
+In a source checkout whose `package.json` already matched the requested version,
+we observed `npx --yes agda-mcp@0.5.1` run an older global
+`/usr/local/bin/agda-mcp` instead. A pinned command line alone therefore does not
+prove which executable actually ran. The dedicated direct-Node launcher above
+avoids that lookup entirely; no global uninstall or npm cache deletion is needed.
+
+Verify the installation using the absolute entry point's `--version`, then
+verify the host's live connection separately. The MCP initialization/discovery
+server version (where exposed by the host) should be `0.5.1`;
+`agda_server_info` reports the Agda version and adapter, not the server package
+version. With Agda 2.9.0 it should report `version: "2.9.0"`,
+`adapter: "agda-2.9.0"`, and `compatibility: "unverified"`. If it still reports
+`agda-2.8.0`, the live connection has not picked up the intended server.
+
+Configuration changes apply to newly launched MCP processes, not an already
+connected process. Use a connection refresh/reload action if your host provides
+one; the available controls depend on the app version, and a Restart button is
+not always present. Closing a window or reopening the app may leave its
+background MCP host running. After refreshing the connection or opening a fresh
+local chat, repeat the live check rather than assuming it reloaded.
+`agda-mcp` itself exposes no restart command or MCP restart tool.
 
 ## `unpack && install`
 
@@ -112,6 +187,13 @@ source folder after backing up local overrides). Refresh/reinstall the plugin
 through the host, restart the desktop app/MCP connection, and run the acceptance
 checks in a fresh chat. To roll back, select the previous verified archive and
 restart; reload modules rather than reusing old handles.
+
+For a dedicated Codex installation, install the next exact release into a new
+versioned directory using `install && pin` above, check its absolute entry point
+with `--version`, then change the configured entry-point path. Retain the old
+directory for rollback. Refresh the actual MCP connection and verify its live
+adapter before resuming proof edits; selecting the old entry-point path rolls
+back the launcher without changing global packages.
 
 For maintainers, prepare the next version in `package.json`, `package-lock.json`,
 `src/version.ts`, `plugin.json`, and `mcp.json` together. Keep these installation
