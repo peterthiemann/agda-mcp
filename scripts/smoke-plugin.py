@@ -119,7 +119,7 @@ def main():
                 listed = request("tools/list", {})
                 names = {tool["name"] for tool in listed["tools"]}
                 expected = {
-                    "agda_server_info", "agda_load_module", "agda_typecheck", "agda_retrieve_goals",
+                    "agda_server_info", "agda_restart", "agda_load_module", "agda_typecheck", "agda_retrieve_goals",
                     "agda_retrieve_context", "agda_retrieve_contexts", "agda_retrieve_constraints",
                     "agda_query_metavariables", "agda_infer_type", "agda_normalize_expression",
                     "agda_case_split", "agda_refine", "agda_auto", "agda_job_await", "agda_job_await_any",
@@ -153,7 +153,14 @@ def main():
                                                "expression": "x", "apply": True})
                 assert applied["applied"] and applied["checked"] and not applied["goals"], applied
                 assert module.read_text() != original and "identity x = x" in module.read_text()
-                print(f"Archive {'modern' if args.modern else 'legacy'} smoke OK: npm server {manifest['version']}, 19 tools, verified skill resources, preview unchanged, applied proof checked")
+                reset = call("agda_restart", {"scope": "agda"})
+                assert reset["restarted"] and reset["scope"] == "agda", reset
+                restarted = call("agda_restart", {"scope": "server"})
+                assert restarted["restarted"] and restarted["workerPid"] != reset["workerPid"], restarted
+                assert restarted["serverVersion"] == manifest["version"], restarted
+                reloaded = call("agda_load_module", {"modulePath": str(module), "workspaceRoot": str(proof)})
+                assert reloaded["checked"] and not reloaded["goals"], reloaded
+                print(f"Archive {'modern' if args.modern else 'legacy'} smoke OK: npm server {manifest['version']}, 19 tools, verified skill resources, preview unchanged, applied proof checked, both restart scopes verified")
             except Exception:
                 stderr.flush()
                 stderr.seek(0)
