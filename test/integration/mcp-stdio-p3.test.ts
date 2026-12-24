@@ -10,25 +10,13 @@ import {
   StdioClientTransport,
 } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-import { parseServerOptions } from "../../src/application/config.js";
-import { ApplicationError } from "../../src/application/errors.js";
-import { discoverAgdaInstallation } from "../../src/discovery/agdaInstallation.js";
+import { integrationOptions, discoverIntegrationAgda } from "../support/liveAgda.js";
 
 test("the compiled CLI serves the full tool surface over clean stdio framing", async (context) => {
   const fixtureRoot = path.resolve("test/fixtures/agda-2.8.0");
-  const options = parseServerOptions({ workspaceRoots: [fixtureRoot], commandTimeoutMs: 120_000 });
-  let installation;
-  try {
-    installation = await discoverAgdaInstallation(options);
-  } catch (error: unknown) {
-    const code = error instanceof ApplicationError ? error.code : "unknown";
-    context.skip(`Agda is unavailable (${code})`);
-    return;
-  }
-  if (!/^2\.8\.0(?:-[0-9a-f]{7,40})?$/.test(installation.version)) {
-    context.skip(`Agda ${installation.version} is installed; live baseline requires 2.8.0`);
-    return;
-  }
+  const options = integrationOptions({ workspaceRoots: [fixtureRoot], commandTimeoutMs: 120_000 });
+  const installation = await discoverIntegrationAgda(context, options);
+  if (installation === undefined) return;
 
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -65,6 +53,7 @@ test("the compiled CLI serves the full tool surface over clean stdio framing", a
         "agda_normalize_expression",
         "agda_query_metavariables",
         "agda_refine",
+        "agda_restart",
         "agda_retrieve_constraints",
         "agda_retrieve_context",
         "agda_retrieve_contexts",
@@ -178,18 +167,9 @@ test("the compiled dynamic mutation server opens a selected workspace and applie
     await readFile(path.join(fixtureRoot, "formats", "CaseSplit.agda")),
   );
   const before = await readFile(modulePath);
-  let installation;
-  try {
-    installation = await discoverAgdaInstallation(parseServerOptions());
-  } catch (error: unknown) {
-    const code = error instanceof ApplicationError ? error.code : "unknown";
+  const installation = await discoverIntegrationAgda(context, integrationOptions());
+  if (installation === undefined) {
     await rm(directory, { recursive: true, force: true });
-    context.skip(`Agda is unavailable (${code})`);
-    return;
-  }
-  if (!/^2\.8\.0(?:-[0-9a-f]{7,40})?$/.test(installation.version)) {
-    await rm(directory, { recursive: true, force: true });
-    context.skip(`Agda ${installation.version} is installed; live baseline requires 2.8.0`);
     return;
   }
 

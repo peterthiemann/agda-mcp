@@ -2,48 +2,37 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 
-import { parseServerOptions } from "../../src/application/config.js";
-import { ApplicationError } from "../../src/application/errors.js";
-import { discoverAgdaInstallation } from "../../src/discovery/agdaInstallation.js";
+import { integrationOptions, discoverIntegrationAgda, diagnosticHost } from "../support/liveAgda.js";
 import { discoverModulePlan } from "../../src/discovery/projectResolver.js";
 import type { AgdaCommand } from "../../src/protocol/adapter.js";
-import { agda280Adapter } from "../../src/protocol/adapters/agda-2.8.0.js";
-import { AgdaProcessHost } from "../../src/protocol/processHost.js";
+import { selectAgdaAdapter } from "../../src/protocol/adapters/select.js";
 
-test("a live Agda 2.8.0 process loads a module into a complete native transcript", async (context) => {
+test("a live selected Agda process loads a module into a complete native transcript", async (context) => {
   const fixtureRoot = path.resolve("test/fixtures/agda-2.8.0");
   const modulePath = path.join(fixtureRoot, "Tiny.agda");
-  const options = parseServerOptions({ workspaceRoots: [fixtureRoot] });
-  let installation;
-  try {
-    installation = await discoverAgdaInstallation(options);
-  } catch (error: unknown) {
-    const code = error instanceof ApplicationError ? error.code : "unknown";
-    context.skip(`Agda is unavailable (${code})`);
-    return;
-  }
-  if (!/^2\.8\.0(?:-[0-9a-f]{7,40})?$/.test(installation.version)) {
-    context.skip(`Agda ${installation.version} is installed; live protocol baseline requires 2.8.0`);
-    return;
-  }
+  const options = integrationOptions({ workspaceRoots: [fixtureRoot] });
+  const installation = await discoverIntegrationAgda(context, options);
+  if (installation === undefined) return;
 
   const plan = await discoverModulePlan(modulePath, options, installation);
-  const host = new AgdaProcessHost({
+  let commandName = "startup";
+  const host = diagnosticHost(context)({
     executable: plan.installation.executable,
     launchArguments: plan.launchArguments,
     cwd: plan.projectRoot,
-    adapter: agda280Adapter,
+    adapter: selectAgdaAdapter(installation.version),
     policy: plan.commandPolicy,
   });
   try {
     await host.start();
+    commandName = "load";
     const result = await host.sendCommand(
       { kind: "load", modulePath: plan.modulePath, arguments: plan.load.arguments },
       { currentFile: plan.modulePath },
       { timeoutMs: 120_000 },
     );
 
-    assert.equal(result.raw.adapter, "agda-2.8.0");
+    assert.equal(result.raw.adapter, installation.adapter);
     assert.equal(result.raw.complete, true);
     assert.equal(result.raw.stderr.complete, true);
     assert.deepEqual(result.stdoutFragments, []);
@@ -59,6 +48,7 @@ test("a live Agda 2.8.0 process loads a module into a complete native transcript
     );
 
     const roundTrip = async (command: AgdaCommand): Promise<void> => {
+      commandName = command.kind;
       const commandResult = await host.sendCommand(command, { currentFile: plan.modulePath });
       assert.equal(commandResult.raw.events.length > 0, true, command.kind);
       assert.deepEqual(commandResult.stdoutFragments, [], command.kind);
@@ -75,6 +65,9 @@ test("a live Agda 2.8.0 process loads a module into a complete native transcript
     await roundTrip({ kind: "refineOrIntro", interactionPoint: 0, expression: "x" });
     await roundTrip({ kind: "load", modulePath: plan.modulePath, arguments: plan.load.arguments });
     await roundTrip({ kind: "autoOne", interactionPoint: 0 });
+  } catch (error: unknown) {
+    context.diagnostic(`Agda ${installation.version} failed during ${commandName}`);
+    throw error;
   } finally {
     await host.terminate();
   }

@@ -7,7 +7,7 @@ import path from "node:path";
 import type { CompatibilityStatus } from "../application/domain.js";
 import type { ResolvedServerOptions } from "../application/config.js";
 import { ApplicationError } from "../application/errors.js";
-import { selectAgdaAdapter } from "../protocol/adapters/select.js";
+import { selectAgdaAdapter, supportedAgdaRelease } from "../protocol/adapters/select.js";
 
 export const BASELINE_AGDA_VERSION = "2.8.0";
 export const BASELINE_ADAPTER = "agda-2.8.0";
@@ -144,7 +144,7 @@ export async function discoverAgdaInstallation(
     probe("--print-agda-data-dir"),
   ]);
   const compatibility: CompatibilityStatus =
-    version === BASELINE_AGDA_VERSION ? "supported" : "unverified";
+    supportedAgdaRelease(version) === undefined ? "unverified" : "supported";
   const adapter = selectAgdaAdapter(version);
   const warnings =
     compatibility === "supported"

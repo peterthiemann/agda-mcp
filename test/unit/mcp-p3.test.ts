@@ -60,6 +60,7 @@ test("the MCP SDK lists the complete surface and invokes the first vertical slic
         "agda_normalize_expression",
         "agda_query_metavariables",
         "agda_refine",
+        "agda_restart",
         "agda_retrieve_constraints",
         "agda_retrieve_context",
         "agda_retrieve_contexts",

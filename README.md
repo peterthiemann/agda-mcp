@@ -110,12 +110,11 @@ wants to inspect or revise the proposal before changing the file.
 
 - Node.js 22 or newer
 - Agda installed separately and available as `agda`, or configured explicitly
-- Agda 2.8.0 for the currently verified protocol adapter
+- Agda 2.8.0 or 2.9.0 for a verified protocol adapter
 
-Agda 2.9.0 passes targeted constraints, query, and guarded proof-edit tests, but
-remains `unverified`; general 2.9.0 compatibility is not guaranteed. Other
-versions also start in `unverified` mode. The server does not bundle Agda or
-the standard library.
+Agda 2.8.0 and 2.9.0 pass the complete integration suite and are reported as
+`supported` in agda-mcp 0.5.2; other Agda releases remain `unverified`.
+The server does not bundle Agda or the standard library.
 
 ## Installation and use
 
@@ -123,7 +122,7 @@ These commands install the published npm version; see
 [INSTALL.md](INSTALL.md) for plugin installation and local-package testing.
 
 For Codex, prefer the [dedicated pinned launcher](INSTALL.md#install--pin-reliable-codex-launcher):
-install `agda-mcp@0.5.1` outside your checkouts and launch its absolute entry point
+install `agda-mcp@0.5.2` outside your checkouts and launch its absolute entry point
 with Node. This avoids `npx` resolving an old global executable when run inside
 a matching source checkout; verify the live connection after changing launchers.
 
@@ -281,7 +280,7 @@ modern top-level `serverInfo` field. Unsupported version claims are
 rejected on every request, including after the connection has been established.
 
 Existing clients continue to use `initialize` and `notifications/initialized`
-with the same 18 tools, inputs, normalized payloads, and application job handles.
+with the same 19 tools, inputs, normalized payloads, and application job handles.
 A modern discovery probe can be followed by a legacy initialization on the same
 stdio connection. No flag or separate executable is needed. Modern-capable SDK
 clients can opt into automatic negotiation or pin `2026-07-28`; old SDK clients
@@ -311,7 +310,7 @@ remains the host's responsibility. When both the plugin and server expose the
 skill, hosts should preserve its origin rather than silently substituting one
 copy for the other.
 
-The plugin pins `agda-mcp@0.5.1`. Test local package changes with
+The plugin pins `agda-mcp@0.5.2`. Test local package changes with
 `npm run test:package` and the local-package smoke option in INSTALL.md.
 
 ## Configuration
@@ -433,6 +432,7 @@ Registered imports may live elsewhere.
 | Tool | Purpose |
 | --- | --- |
 | `agda_server_info` | Report Agda discovery, compatibility, capabilities, and sessions |
+| `agda_restart` | Reset Agda sessions or replace the supervised MCP worker without disconnecting |
 | `agda_load_module` | Select a workspace and load/typecheck one top-level module |
 | `agda_typecheck` | Reload/typecheck the active workspace module |
 | `agda_retrieve_goals` | Retrieve current visible goals and opaque handles |
@@ -460,6 +460,43 @@ handles.
 Expression tools require exactly one of `workspace` or `goal`. Input schemas
 are strict, so contradictory selectors and unknown properties fail before
 reaching Agda.
+
+## Restarting sessions or the server
+
+Available since agda-mcp 0.5.2.
+Choose the scope explicitly:
+
+```text
+agda_restart({"scope":"agda"})
+agda_restart({"scope":"server"})
+```
+
+`agda` stops all Agda sessions, clears workspace/goal/job handles, and probes the
+configured Agda executable again. The MCP connection and Node worker stay alive.
+`server` replaces the MCP worker under the default CLI's stdio supervisor,
+reloads code and skill resources from the same installation, and preserves the
+client connection. Only MCP negotiation is replayed; tool calls and file edits
+are never replayed. A replacement must negotiate successfully before the old
+worker is retired; if startup fails, the old worker remains available.
+
+Both scopes leave source files unchanged, require idle requests/jobs, and
+invalidate **all** old workspace, goal, and job handles. Wait for work to finish,
+or cancel it explicitly and await completion, then restart. `SERVER_BUSY` means
+no restart occurred. Reload modules afterward. A successful response contains
+`data.scope`, `restarted`, `serverVersion`, `workerPid`, and `invalidated`.
+During worker replacement, new requests are rejected as busy until that result
+is returned. Wait for it before issuing more work.
+If an Agda reset fails during its fresh probe, its old sessions have already
+been stopped; fix the installation and load again.
+
+Full restart reloads the configured installation; it does not install a newer
+npm version, reread Codex's launcher configuration, or replace the supervisor
+itself. Changing the launcher path still needs a host connection refresh.
+Hosts may also need to refresh their catalog to expose newly added tools.
+Programmatic embeddings must provide lifecycle callbacks; direct unsupervised
+workers return `RESTART_UNAVAILABLE` for full restart. An already crashed worker
+still needs host reconnection. Calling a separate CLI process cannot restart
+an existing chat's server.
 
 ## Response size
 
@@ -576,11 +613,10 @@ directory, and data directory; it does not cache installation or library
 locations across runs.
 
 That restart is sufficient when the new version still speaks the supported
-interaction protocol. Agda 2.8.0 is verified. A different detected version is
-reported as `unverified`; see Requirements for the targeted compatibility
-coverage. Version-specific interaction adjustments preserve the baseline MCP
-result shapes. If a
-required command or response shape changed, the affected call returns
+interaction protocol. Agda 2.8.0 and 2.9.0 are verified; other detected
+releases are reported as `unverified`. Version-specific interaction adjustments
+preserve the baseline MCP result shapes. If a required command or response shape
+changed, the affected call returns
 `UNSUPPORTED_AGDA_PROTOCOL` with native evidence. Upgrade `agda-mcp` to a
 version containing an adapter for that Agda release (or contribute one) before
 relying on those operations.
@@ -605,27 +641,35 @@ schema properties, and queue-policy properties. Defaults are 1,000 cases per
 property and 5,000 corpus mutations. Longer campaigns can be configured with
 `AGDA_MCP_PROPERTY_RUNS`, `AGDA_MCP_FUZZ_RUNS`, and `AGDA_MCP_FUZZ_SEED`.
 
-The constraints regression and targeted proof workflows have a separate CI
-matrix using official Agda 2.8.0 and 2.9.0 binaries and isolated home directories.
+The complete integration suite runs in a CI matrix using official Agda 2.8.0
+and 2.9.0 binaries and isolated home directories. All matrix tests use the
+explicitly selected executable; a missing or mismatched binary fails the run.
 To repeat one matrix entry locally after extracting an official release archive
 into a temporary directory:
 
 ```sh
 npm run test:compile
-mkdir -p /tmp/agda-test-home
-HOME=/tmp/agda-test-home \
-AGDA_TEST_EXECUTABLE=/absolute/path/to/extracted/agda \
-AGDA_TEST_VERSION=2.9.0 \
-node --test .test-dist/test/integration/constraints-versions.test.js \
-  .test-dist/test/integration/targeted-compatibility.test.js
+agda_test_home="$(mktemp -d)"
+agda_test_executable=/absolute/path/to/extracted/agda
+env HOME="$agda_test_home" "$agda_test_executable" --setup
+env HOME="$agda_test_home" \
+  AGDA_TEST_EXECUTABLE="$agda_test_executable" AGDA_TEST_VERSION=2.9.0 \
+  node scripts/run-tests.mjs integration
+rm -rf -- "$agda_test_home"
 ```
 
-Repeat with the 2.8.0 executable and `AGDA_TEST_VERSION=2.8.0`. This targeted
-suite also checks goal/metavariable/context inspection, expression modes,
-refine previews and guarded edits, case splitting, auto in all source formats,
-stale-handle rejection, diagnostics, and recovery from semantic errors. It skips
-only when no explicit executable is supplied. Passing these targeted checks
-does not certify general 2.9.0 compatibility.
+Repeat with a separate temporary home,
+the 2.8.0 executable, and `AGDA_TEST_VERSION=2.8.0`. `--setup` initializes the
+standalone binary's bundled data once before parallel tests start; otherwise
+first-use processes can observe a partially extracted `lib` directory.
+
+Coverage includes native command round trips, complete/incomplete modules in
+all three source formats, query modes, guarded transformations, source-change
+and stale-handle rejection, error recovery, legacy/modern stdio clients,
+workspace roots, async jobs, cancellation/EOF cleanup, and skill discovery.
+Optional runs without an explicitly configured binary may skip unavailable or
+other Agda versions. Support applies to the exposed MCP workflows, not every
+Agda language feature, backend, library, or future patch release.
 
 Top-level `use_show_instance` preserves the baseline quoted string rendering
 (`"shown"`) on both tested versions, including escaping and Unicode; local
@@ -653,10 +697,10 @@ For a release, synchronize `package.json`, `package-lock.json`, `src/version.ts`
 `plugin.json`, and the exact `agda-mcp@X.Y.Z` pin in `mcp.json`. Update the
 versioned examples in INSTALL.md as well. The npm version command updates only
 the two npm metadata files; it does not update the source constant or plugin
-configuration. For example, to prepare version 0.5.1:
+configuration. For example, to prepare version 0.5.2:
 
 ```sh
-npm version 0.5.1 --allow-same-version --no-git-tag-version
+npm version 0.5.2 --allow-same-version --no-git-tag-version
 # Update src/version.ts, plugin.json, mcp.json, and INSTALL.md to match.
 npm run typecheck
 npm run test:all
@@ -666,10 +710,10 @@ make check-plugin
 make pack-plugin
 # Run both local-tarball smoke checks from INSTALL.md before publishing.
 git add package.json package-lock.json src/version.ts plugin.json mcp.json INSTALL.md
-git commit -m "Release 0.5.1"
+git commit -m "Release 0.5.2"
 git push
-git tag -a release-0.5.1 -m "Release 0.5.1"
-git push origin release-0.5.1
+git tag -a release-0.5.2 -m "Release 0.5.2"
+git push origin release-0.5.2
 ```
 
 Commit the complete implementation and skill before tagging, including all new

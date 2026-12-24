@@ -1,5 +1,6 @@
 import { VERSION } from "./version.js";
-import { runStdioServer, type StdioServerOptions } from "./mcp/stdioServer.js";
+import type { StdioServerOptions } from "./mcp/stdioServer.js";
+import { runSupervisedStdio } from "./mcp/supervisor.js";
 
 export interface CliWriter {
   write(chunk: string): void;
@@ -18,6 +19,7 @@ Usage:
   agda-mcp --version
 
 Agda MCP server for on-disk .agda, .lagda, and .lagda.md modules.
+The supervised launcher supports agda_restart with scope agda or server.
 
 Options:
       --apply-edits         Apply and typecheck transformations in place by default
@@ -59,7 +61,7 @@ export async function runCli(
     ...(applyEdits ? { applyEditsByDefault: true } : {}),
     ...(dynamicWorkspaces ? { allowDynamicWorkspaces: true } : {}),
   };
-  await (dependencies.startServer ?? runStdioServer)(
+  await (dependencies.startServer ?? runSupervisedStdio)(
     Object.keys(serverOptions).length === 0 ? undefined : { serverOptions },
   );
   return 0;

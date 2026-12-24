@@ -4,20 +4,21 @@ These are server tool names; use the installed client's prefix. All input object
 
 ## Shared arguments and results
 
-The 13 non-job tools accept optional `timeoutMs` (positive integer), `deferAfterMs` (nonnegative integer, capped by configured maximum wait), `async` (boolean; true always defers, false blocks), and `includeRaw` (boolean). Native events are normally omitted; request them for protocol evidence, not ordinary proof work.
+The 13 Agda query/proof tools (excluding lifecycle and job controls) accept optional `timeoutMs` (positive integer), `deferAfterMs` (nonnegative integer, capped by configured maximum wait), `async` (boolean; true always defers, false blocks), and `includeRaw` (boolean). Native events are normally omitted; request them for protocol evidence, not ordinary proof work.
 
 Normalized results are `{data,warnings,raw}` in MCP `structuredContent`. No output JSON schemas are registered; the implementation's domain types define the shapes below. Raw contains adapter, bounded transcript/stderr metadata, and optionally events. Truncation metadata is not a proof failure. Pending calls instead return `{status:"pending",job,guidance}`.
 
 `rewrite`: `as_is | simplified | instantiated | normalised | head_normal`.
 `mode`: `default | ignore_abstract | head | use_show_instance`.
 
-## All 18 tools
+## All 19 tools
 
 Required arguments are unmarked; `?` means optional. Shared arguments above omitted here.
 
 | Tool | Arguments | Normalized data / result |
 | --- | --- | --- |
 | `agda_server_info` | none | Agda executable/version/adapter/compatibility, workspace roots/sessions, capabilities including `transformationDefault` and `workspaceSelection` |
+| `agda_restart` | `scope`: `agda` or `server` | `{data:{scope,restarted:true,serverVersion,workerPid,invalidated:["workspaces","goals","jobs"]}}`; no shared arguments; clears all handles |
 | `agda_load_module` | `modulePath`, `workspaceRoot?`, `includeContexts?`, `diagnosticsOnly?` | workspace/root/project/module/format, revision/fingerprint, `checked`, diagnostics, goals, invisibleMetavariables, Agda info, optional contexts |
 | `agda_typecheck` | `workspace`, `includeContexts?`, `diagnosticsOnly?` | same module check shape; reloads active module |
 | `agda_retrieve_goals` | `workspace` | workspace, revision, goals |
@@ -36,7 +37,7 @@ Required arguments are unmarked; `?` means optional. Shared arguments above omit
 | `agda_job_cancel` | `job` | job summary after cancellation; aborts command |
 | `agda_job_list` | none | `{jobs:[job summaries]}` |
 
-Job controls accept only their listed fields, not shared Agda call options. Job summaries contain id, tool, state (`running|succeeded|failed|cancelled`), startedAt, completedAt?, elapsedMs.
+`agda_restart` and job controls accept only their listed fields, not shared Agda call options. Restart returns the lifecycle receipt under `data`, without `warnings` or native `raw` transcripts. Job summaries contain id, tool, state (`running|succeeded|failed|cancelled`), startedAt, completedAt?, elapsedMs.
 
 Module flags `diagnosticsOnly:true` and `includeContexts:true` are contradictory. Diagnostics-only removes goals, invisibleMetavariables, and contexts. A context batch can partially fail; session-wide failures abort the batch. Batch limit defaults to 32 and is configurable.
 
@@ -63,6 +64,8 @@ Tool failures normally set `isError:true` and return `{code,message,recoverable,
 | `RESTORE_FAILED` | Reload before using any old state; inspect source if mutation was attempted. |
 | `UNKNOWN_JOB` | List jobs; it may be collected, expired, or wrong. |
 | `JOB_CANCELLED` | Reissue original operation only if still needed, after checking mutation state. |
+| `SERVER_BUSY` | Wait for active requests/jobs to settle, or cancel explicitly; no restart occurred. |
+| `RESTART_UNAVAILABLE` | Use the supervised CLI for full restart; embeddings need lifecycle callbacks. A failed replacement leaves the old worker available. |
 
 ## Capability boundaries
 

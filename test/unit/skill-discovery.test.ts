@@ -61,7 +61,7 @@ test("discovery works without Agda and serves a complete, verifiable bundled ski
     await assert.rejects(client.request({ method: "skills/list", params: { cursor: "invalid" } }, listResult),
       (error: unknown) => error instanceof McpError && error.code === ErrorCode.InvalidParams);
     await assert.rejects(client.request({ method: "skills/get", params: {} }, getResult));
-    assert.equal((await client.listTools()).tools.length, 18);
+    assert.equal((await client.listTools()).tools.length, 19);
   } finally {
     await client.close();
     await server.close();

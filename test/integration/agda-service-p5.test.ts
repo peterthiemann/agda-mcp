@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { parseServerOptions, type ServerOptions } from "../../src/application/config.js";
-import { ApplicationError } from "../../src/application/errors.js";
+import type { ServerOptions } from "../../src/application/config.js";
+import { integrationOptions, discoverIntegrationAgda, diagnosticHost } from "../support/liveAgda.js";
 import { AgdaApplicationService } from "../../src/application/service.js";
 import type {
   EditPreviewResult,
@@ -14,7 +14,6 @@ import type {
   NormalizedResult,
   TextEdit,
 } from "../../src/application/domain.js";
-import { discoverAgdaInstallation } from "../../src/discovery/agdaInstallation.js";
 import { applyTextEdit } from "../../src/normalization/editPlanner.js";
 
 const FIXTURE_ROOT = path.resolve("test/fixtures/agda-2.8.0/formats");
@@ -24,23 +23,13 @@ async function liveService(
   workspaceRoot: string,
   overrides: ServerOptions = {},
 ) {
-  const options = parseServerOptions({
+  const options = integrationOptions({
     workspaceRoots: [workspaceRoot],
     commandTimeoutMs: 120_000,
     ...overrides,
   });
-  try {
-    const installation = await discoverAgdaInstallation(options);
-    if (!/^2\.8\.0(?:-[0-9a-f]{7,40})?$/.test(installation.version)) {
-      context.skip(`Agda ${installation.version} is installed; live baseline requires 2.8.0`);
-      return undefined;
-    }
-    return AgdaApplicationService.create(options, { installation });
-  } catch (error: unknown) {
-    const code = error instanceof ApplicationError ? error.code : "unknown";
-    context.skip(`Agda is unavailable (${code})`);
-    return undefined;
-  }
+  const installation = await discoverIntegrationAgda(context, options);
+  return installation === undefined ? undefined : AgdaApplicationService.create(options, { installation, processHostFactory: diagnosticHost(context) });
 }
 
 async function copyFixture(directory: string, name: string): Promise<string> {

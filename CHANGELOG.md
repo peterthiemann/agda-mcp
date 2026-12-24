@@ -5,6 +5,25 @@ first.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-24
+
+### Added
+
+- `agda_restart` offers a choice of resetting Agda sessions/reprobing its
+  installation, or replacing the MCP worker under a stdio supervisor without
+  disconnecting the client. Busy work is rejected, old handles are invalidated,
+  and a failed replacement retains the old worker. Tool calls are never replayed.
+
+### Changed
+
+- Mark Agda 2.9.0 supported after running the complete compatibility suite;
+  official source-commit suffixes for both verified releases are supported too.
+  Other releases remain unverified, including untested patch versions.
+- Run every integration test on official Agda 2.8.0 and 2.9.0 binaries in CI.
+  Explicit matrix selections fail instead of silently skipping missing or
+  mismatched binaries; initialize bundled data with `agda --setup` before
+  parallel tests to avoid first-use extraction races.
+
 ## [0.5.1] - 2026-11-24
 
 ### Fixed

@@ -15,6 +15,8 @@ export const APPLICATION_ERROR_CODES = [
   "RESTORE_FAILED",
   "UNKNOWN_JOB",
   "JOB_CANCELLED",
+  "SERVER_BUSY",
+  "RESTART_UNAVAILABLE",
 ] as const;
 
 export type ApplicationErrorCode = (typeof APPLICATION_ERROR_CODES)[number];
@@ -42,6 +44,8 @@ const DEFAULT_RECOVERABILITY: Readonly<Record<ApplicationErrorCode, boolean>> = 
   RESTORE_FAILED: true,
   UNKNOWN_JOB: true,
   JOB_CANCELLED: true,
+  SERVER_BUSY: true,
+  RESTART_UNAVAILABLE: true,
 };
 
 export class ApplicationError extends Error {

@@ -45,7 +45,7 @@ test("explicit Agda executable loads a hole and retrieves constraints over MCP",
     const agda = info.agda as { version: string; adapter: string; compatibility: string };
     assert.match(agda.version, new RegExp(`^${version.replaceAll(".", "\\.")}(?:-[0-9a-f]{7,40})?$`));
     assert.equal(agda.adapter, `agda-${version}`);
-    assert.equal(agda.compatibility, agda.version === "2.8.0" ? "supported" : "unverified");
+    assert.equal(agda.compatibility, "supported");
     const loaded = await call("agda_load_module", { modulePath });
     assert.equal(loaded.checked, true);
     assert.equal((loaded.goals as unknown[]).length, 1);

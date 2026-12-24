@@ -153,7 +153,7 @@ def main():
                                                "expression": "x", "apply": True})
                 assert applied["applied"] and applied["checked"] and not applied["goals"], applied
                 assert module.read_text() != original and "identity x = x" in module.read_text()
-                print(f"Archive {'modern' if args.modern else 'legacy'} smoke OK: npm server {manifest['version']}, 18 tools, verified skill resources, preview unchanged, applied proof checked")
+                print(f"Archive {'modern' if args.modern else 'legacy'} smoke OK: npm server {manifest['version']}, 19 tools, verified skill resources, preview unchanged, applied proof checked")
             except Exception:
                 stderr.flush()
                 stderr.seek(0)

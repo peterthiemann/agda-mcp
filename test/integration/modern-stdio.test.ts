@@ -9,23 +9,11 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/client/stdio";
 import * as z from "zod/v4";
 
-import { ApplicationError } from "../../src/application/errors.js";
-import { parseServerOptions } from "../../src/application/config.js";
-import { discoverAgdaInstallation } from "../../src/discovery/agdaInstallation.js";
+import { integrationOptions, discoverIntegrationAgda } from "../support/liveAgda.js";
 
 test("modern stdio supports discovery, roots MRTR, queries and incremental proof edits", async (context) => {
-  let installation;
-  try {
-    installation = await discoverAgdaInstallation(parseServerOptions({ workspaceRoots: [process.cwd()] }));
-  } catch (error: unknown) {
-    if (!(error instanceof ApplicationError) || error.code !== "AGDA_NOT_FOUND") throw error;
-    context.skip("Agda is unavailable; live proof integration requires Agda 2.8.0");
-    return;
-  }
-  if (!/^2\.8\.0(?:-[0-9a-f]{7,40})?$/.test(installation.version)) {
-    context.skip(`Agda ${installation.version} is installed; live baseline requires 2.8.0`);
-    return;
-  }
+  const installation = await discoverIntegrationAgda(context, integrationOptions({ workspaceRoots: [process.cwd()] }));
+  if (installation === undefined) return;
   const directory = await mkdtemp(path.join(tmpdir(), "agda-modern-proof-"));
   const filename = path.join(directory, "Modern.agda");
   const original = "module Modern where\nidentity : {A : Set} → A → A\nidentity x = ?\n";
@@ -59,7 +47,7 @@ test("modern stdio supports discovery, roots MRTR, queries and incremental proof
   try {
     await client.connect(transport);
     assert.equal(client.getProtocolEra(), "modern");
-    assert.equal((await client.listTools()).tools.length, 18);
+    assert.equal((await client.listTools()).tools.length, 19);
     const skills = await client.request({ method: "skills/list", params: {} }, z.object({
       skills: z.array(z.object({ uri: z.string() })),
     }));
@@ -94,7 +82,7 @@ test("modern stdio exits on stdin EOF after starting a deferred Agda operation",
   const filename = path.join(directory, "Eof.agda");
   await writeFile(filename, "module Eof where\nx : Set₁\nx = Set\n");
   const child = spawn(process.execPath, [path.resolve(".test-dist/src/index.js"), "--dynamic-workspaces"], {
-    cwd: process.cwd(), env: { ...getDefaultEnvironment(), AGDA_MCP_OPTIONS: "{}" },
+    cwd: process.cwd(), env: { ...getDefaultEnvironment(), AGDA_MCP_OPTIONS: JSON.stringify({ agdaExecutable: process.env.AGDA_TEST_EXECUTABLE ?? "agda" }) },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const exited = new Promise<number | null>((resolve, reject) => {

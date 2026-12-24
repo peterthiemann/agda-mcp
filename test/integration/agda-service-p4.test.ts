@@ -4,25 +4,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { parseServerOptions } from "../../src/application/config.js";
+import { integrationOptions, discoverIntegrationAgda, diagnosticHost } from "../support/liveAgda.js";
 import { ApplicationError } from "../../src/application/errors.js";
 import { AgdaApplicationService } from "../../src/application/service.js";
-import { discoverAgdaInstallation } from "../../src/discovery/agdaInstallation.js";
 
 async function baseline(context: test.TestContext, workspaceRoot: string) {
-  const options = parseServerOptions({ workspaceRoots: [workspaceRoot], commandTimeoutMs: 120_000 });
-  try {
-    const installation = await discoverAgdaInstallation(options);
-    if (!/^2\.8\.0(?:-[0-9a-f]{7,40})?$/.test(installation.version)) {
-      context.skip(`Agda ${installation.version} is installed; live baseline requires 2.8.0`);
-      return undefined;
-    }
-    return { options, installation };
-  } catch (error: unknown) {
-    const code = error instanceof ApplicationError ? error.code : "unknown";
-    context.skip(`Agda is unavailable (${code})`);
-    return undefined;
-  }
+  const options = integrationOptions({ workspaceRoots: [workspaceRoot], commandTimeoutMs: 120_000 });
+  const installation = await discoverIntegrationAgda(context, options);
+  return installation === undefined ? undefined : { options, installation };
 }
 
 test("all read and expression queries use fresh live Agda responses", async (context) => {
@@ -31,6 +20,7 @@ test("all read and expression queries use fresh live Agda responses", async (con
   if (detected === undefined) return;
   const service = await AgdaApplicationService.create(detected.options, {
     installation: detected.installation,
+    processHostFactory: diagnosticHost(context),
   });
   try {
     const loaded = await service.loadModule({ modulePath: path.join(fixtureRoot, "Goals.agda") });

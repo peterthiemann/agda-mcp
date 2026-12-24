@@ -62,7 +62,7 @@ test("modern discovery works without initialize and encodes complete/cacheable r
     assert.equal(typeof discovered.cacheScope, "string");
     const listed = data(await wire.request("tools/list"));
     assert.equal(listed.resultType, "complete");
-    assert.equal((listed.tools as unknown[]).length, 18);
+    assert.equal((listed.tools as unknown[]).length, 19);
     assert.equal(typeof listed.ttlMs, "number");
     const resources = data(await wire.request("resources/list"));
     assert.equal(resources.resultType, "complete");
@@ -159,7 +159,7 @@ test("a modern discovery probe can fall back to a v1-style initialization", asyn
     assert.equal(initialized.protocolVersion, "2025-11-25");
     await wire.peer.send({ jsonrpc: "2.0", method: "notifications/initialized", params: {} });
     const tools = data(await wire.request("tools/list", {}, null));
-    assert.equal((tools.tools as unknown[]).length, 18);
+    assert.equal((tools.tools as unknown[]).length, 19);
     assert.equal(tools.resultType, undefined, "legacy wire response stays legacy");
   } finally { await wire.close(); }
 });

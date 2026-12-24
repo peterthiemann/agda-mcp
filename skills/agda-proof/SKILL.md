@@ -10,7 +10,7 @@ Use the connected agda-mcp tools for semantic operations. Tool prefixes depend o
 
 ## `load`: establish state
 
-Call `agda_server_info` first to inspect compatibility, workspace selection, and transformation policy. Agda 2.8.0 is verified; other versions are unverified, not automatically unusable.
+Call `agda_server_info` first to inspect compatibility, workspace selection, and transformation policy. Agda 2.8.0 and 2.9.0 are verified against the complete integration suite; older agda-mcp packages may still label 2.9.0 unverified. Other versions are unverified, not automatically unusable.
 
 Save intended source changes before loading: this server reads disk, not editor buffers. Call `agda_load_module` with an absolute `modulePath` (`.agda`, `.lagda`, or `.lagda.md`). In request workspace mode also supply an absolute containing `workspaceRoot`; otherwise use a configured root. A workspace handle is an opaque returned value, never a directory name.
 
@@ -39,6 +39,8 @@ A clean verdict alone does not mean proof completion: also inspect remaining goa
 Any Agda operation can return `status:"pending"`; retain `job.id` and collect with `agda_job_await`. Do useful independent work between bounded waits rather than restarting the operation. Across independent workspaces use `agda_job_await_any`; its completed envelope nests the normalized response under `result`. Commands in one workspace are serialized and share one active module. Use status/list to inspect work and cancel only jobs the task should abandon. Collection consumes a completed job; do not collect it twice.
 
 ## `recover`: act on evidence
+
+For a requested restart, use `agda_restart` when available: `scope:"agda"` resets all Agda sessions and reprobes the executable; `scope:"server"` replaces the supervised MCP worker without dropping its connection. Both require idle work and invalidate all workspace, goal, and job handles without editing files. Reload modules after success. `SERVER_BUSY` requires waiting or explicit cancellation, not forced replay; full restart does not install updates or change the host's launcher path. Older servers may not expose this tool.
 
 Read `isError` and the structured error's `code`, `details`, `recoverable`, and `guidance`. Schema failures may instead be MCP validation errors. Correct invalid arguments before retrying. For `SOURCE_CHANGED` or `STALE_GOAL_HANDLE`, reload/typecheck and reselect the intended goal from fresh state. For unknown workspace or no active module, load again. After `RESTORE_FAILED` or a process exit reload before trusting prior state.
 

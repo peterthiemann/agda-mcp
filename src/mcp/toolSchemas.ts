@@ -58,6 +58,10 @@ function rejectContradictoryModuleOptions(
 
 export const serverInfoInputSchema = z.object({ ...callOptionFields }).strict();
 
+export const restartInputSchema = z.object({
+  scope: z.enum(["agda", "server"]).describe("agda resets sessions and reprobes Agda; server replaces the supervised MCP worker"),
+}).strict();
+
 export const jobInputSchema = z
   .object({
     job: z.string().min(1).describe("Job id returned by a pending tool result"),

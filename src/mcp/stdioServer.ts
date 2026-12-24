@@ -18,6 +18,7 @@ import { AgdaApplicationService } from "../application/service.js";
 import { VERSION } from "../version.js";
 import { registerSkillDiscovery } from "./skillDiscovery.js";
 import { checkRequestVersions } from "./modernTransport.js";
+import { restartWorker, type RestartScope, type RestartResult } from "./restart.js";
 import {
   autoInputSchema,
   caseSplitInputSchema,
@@ -31,6 +32,7 @@ import {
   loadModuleInputSchema,
   normalizeExpressionInputSchema,
   refineInputSchema,
+  restartInputSchema,
   serverInfoInputSchema,
   typecheckInputSchema,
   workspaceInputSchema,
@@ -117,6 +119,8 @@ const RECOVERY_GUIDANCE = Object.freeze({
   RESTORE_FAILED: "Load the module again before using any prior workspace or goal handle.",
   UNKNOWN_JOB: "The job already completed and was collected, or the id is wrong; list jobs with agda_job_list.",
   JOB_CANCELLED: "The job was cancelled; reissue the original tool call if you still need the result.",
+  SERVER_BUSY: "Wait for running requests and jobs to finish, or cancel them explicitly, before restarting.",
+  RESTART_UNAVAILABLE: "Use the supervised agda-mcp CLI for full restart; reconnect through the host if the worker has crashed.",
 } satisfies Record<ApplicationError["code"], string>);
 
 export function applicationErrorPayload(error: unknown) {
@@ -327,6 +331,7 @@ export function createAgdaMcpServer(
   progressIntervalMs: number = DEFAULT_PROGRESS_INTERVAL_MS,
   includeRawByDefault: boolean = DEFAULT_INCLUDE_RAW,
   prepareRequest?: PrepareRequest,
+  restart?: (scope: RestartScope, context: ServerContext) => Promise<RestartResult>,
 ): McpServer {
   const server = new McpServer(
     { name: "agda-mcp", version: VERSION },
@@ -364,6 +369,20 @@ export function createAgdaMcpServer(
     }
     return registry;
   };
+
+  server.registerTool("agda_restart", {
+    description: "Restart Agda sessions or the supervised MCP worker while keeping the connection. Requires idle requests/jobs; invalidates all workspace, goal and job handles. Does not install updates or edit files.",
+    inputSchema: restartInputSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+  }, async ({ scope }, extra) => {
+    try {
+      if ((await jobs()).list().some(job => job.state === "running")) {
+        throw new ApplicationError("SERVER_BUSY", "Cannot restart while Agda work is running");
+      }
+      if (!restart) throw new ApplicationError("RESTART_UNAVAILABLE", "This server embedding does not provide lifecycle controls");
+      return structuredToolResult({ data: await restart(scope, extra) });
+    } catch (error: unknown) { return failedToolResult(error); }
+  });
 
   server.registerTool(
     "agda_server_info",
@@ -828,6 +847,7 @@ export async function runStdioServer(options: StdioServerOptions = {}): Promise<
   serveStdio(() => {
     let server!: McpServer;
     let servicePromise: Promise<AgdaApplicationService> | undefined;
+    let resetting = false;
     let modernRoots: readonly string[] | undefined;
     const prepareRequest: PrepareRequest = async (context) => {
       if (servicePromise || configured.workspaceRoots !== undefined || configured.allowDynamicWorkspaces) return;
@@ -845,13 +865,15 @@ export async function runStdioServer(options: StdioServerOptions = {}): Promise<
       if (!resolved.success) throw new ApplicationError("INVALID_ARGUMENT", "Invalid workspace roots input response");
       modernRoots = resolved.data.roots.filter((root) => root.uri.startsWith("file:")).map((root) => fileURLToPath(root.uri));
     };
-    const serviceProvider = async (): Promise<AgdaApplicationService> => {
-      servicePromise ??= (async () => {
+    const createService = async (): Promise<AgdaApplicationService> => {
         const roots = configured.workspaceRoots ?? modernRoots ?? (await clientWorkspaceRoots(server));
         return AgdaApplicationService.create(parseServerOptions({
           ...configured, workspaceRoots: roots.length === 0 ? [cwd] : roots,
         }));
-      })();
+    };
+    const serviceProvider = async (): Promise<AgdaApplicationService> => {
+      if (resetting) throw new ApplicationError("SERVER_BUSY", "Agda restart is in progress");
+      servicePromise ??= createService();
       return servicePromise;
     };
     const jobOptions = parseServerOptions({ ...configured, workspaceRoots: configured.workspaceRoots ?? [cwd] });
@@ -862,8 +884,35 @@ export async function runStdioServer(options: StdioServerOptions = {}): Promise<
         maxJobWaitMs: jobOptions.maxJobWaitMs, jobRetentionMs: jobOptions.jobRetentionMs,
         maxTrackedJobs: jobOptions.maxTrackedJobs, handleEntropyBytes: jobOptions.handleEntropyBytes,
       }));
+    const restart = async (scope: RestartScope): Promise<RestartResult> => {
+      if (resetting || registry?.list().some(job => job.state === "running")) {
+        throw new ApplicationError("SERVER_BUSY", "Agda work or another restart is in progress");
+      }
+      if (scope === "server" && !process.send) {
+        throw new ApplicationError("RESTART_UNAVAILABLE", "Full restart requires the supervised CLI launcher");
+      }
+      resetting = true;
+      try {
+        if (scope === "server") {
+          try { return await restartWorker(); }
+          catch (error: unknown) {
+            if (isApplicationError(error)) throw error;
+            throw new ApplicationError("RESTART_UNAVAILABLE", error instanceof Error ? error.message : String(error));
+          }
+        }
+        const previous = await servicePromise?.catch(() => undefined);
+        await previous?.shutdown();
+        servicePromise = undefined;
+        registry?.cancelAll();
+        registry = undefined;
+        servicePromise = createService();
+        try { await servicePromise; } catch (error: unknown) { servicePromise = undefined; throw error; }
+        return { scope, restarted: true, serverVersion: VERSION, workerPid: process.pid,
+          invalidated: ["workspaces", "goals", "jobs"] };
+      } finally { resetting = false; }
+    };
     server = createAgdaMcpServer(serviceProvider, jobRegistryProvider,
-      jobOptions.progressIntervalMs, jobOptions.includeRawByDefault, prepareRequest);
+      jobOptions.progressIntervalMs, jobOptions.includeRawByDefault, prepareRequest, restart);
     server.server.onclose = () => {
       registry?.cancelAll();
       void servicePromise?.then((service) => service.shutdown()).catch(() => undefined);

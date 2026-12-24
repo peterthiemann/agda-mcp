@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   constraints:
-    name: Targeted compatibility / Agda ${{ matrix.agda }}
+    name: Full compatibility / Agda ${{ matrix.agda }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -32,7 +32,7 @@ jobs:
           gh release download "v$AGDA_VERSION" --repo agda/agda \
             --pattern "Agda-v$AGDA_VERSION-linux.tar.xz" --dir "$RUNNER_TEMP/agda"
           tar -xJf "$RUNNER_TEMP/agda/Agda-v$AGDA_VERSION-linux.tar.xz" -C "$RUNNER_TEMP/agda"
-      - name: Exercise constraints and targeted proof workflows through MCP
+      - name: Exercise the complete integration suite through MCP
         env:
           HOME: ${{ runner.temp }}/agda/home
           XDG_CONFIG_HOME: ${{ runner.temp }}/agda/home/.config
@@ -42,11 +42,10 @@ jobs:
           AGDA_TEST_VERSION: ${{ matrix.agda }}
         run: |
           export PATH="$RUNNER_TEMP/agda:$PATH"
-          if [ "$AGDA_TEST_VERSION" = "2.8.0" ]; then
-            node scripts/run-tests.mjs integration
-          else
-            node --test .test-dist/test/integration/constraints-versions.test.js .test-dist/test/integration/targeted-compatibility.test.js
-          fi
+          # Standalone binaries unpack data on first use; do this once before
+          # parallel test processes can observe a partially initialized directory.
+          "$AGDA_TEST_EXECUTABLE" --setup
+          node scripts/run-tests.mjs integration
 
   node:
     name: Node.js ${{ matrix.node }}

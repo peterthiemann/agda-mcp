@@ -3,9 +3,10 @@
 ## Prerequisites
 
 Use a local Agent Plugins-compatible host with stdio MCP and Agent Skills support.
-Install Node.js 22+ (including `npx`) and Agda separately; Agda 2.8.0 is the
-verified interaction adapter. Agda libraries remain managed by your Agda setup.
-The plugin downloads `agda-mcp@0.5.1` from npm on first use; it does not bundle
+Install Node.js 22+ (including `npx`) and Agda separately; Agda 2.8.0 and 2.9.0
+are verified against the complete integration suite and reported as `supported`
+in agda-mcp 0.5.2. Agda libraries remain managed by your Agda setup.
+The plugin downloads `agda-mcp@0.5.2` from npm on first use; it does not bundle
 Node, Agda, the standard library, or the server's npm dependency tree. Internet
 access and npm registry access are needed to populate the npm cache.
 
@@ -15,7 +16,7 @@ checks below before distributing a plugin with a new version pin.
 The portable plugin's `mcp.json` launches the server with:
 
 ```sh
-npx --yes agda-mcp@0.5.1 --dynamic-workspaces
+npx --yes agda-mcp@0.5.2 --dynamic-workspaces
 ```
 
 The npm version is pinned, rather than following `latest`; npm resolves its
@@ -32,13 +33,13 @@ checkouts. These commands use a POSIX shell and do not replace a global
 `agda-mcp` installation:
 
 ```sh
-agda_mcp_install="$HOME/.codex/mcp/agda-mcp-0.5.1"
+agda_mcp_install="$HOME/.codex/mcp/agda-mcp-0.5.2"
 npm install --prefix "$agda_mcp_install" --ignore-scripts --no-audit --no-fund \
-  --save-exact agda-mcp@0.5.1
+  --save-exact agda-mcp@0.5.2
 
 command -v node
 node "$agda_mcp_install/node_modules/agda-mcp/dist/index.js" --version
-# Expected: 0.5.1
+# Expected: 0.5.2
 ```
 
 The dedicated directory contains `package.json`, `package-lock.json`, and
@@ -56,7 +57,7 @@ commands and should not rely on shell expansion.
 [mcp_servers.agda]
 command = "/absolute/path/to/node"
 args = [
-  "/absolute/path/to/.codex/mcp/agda-mcp-0.5.1/node_modules/agda-mcp/dist/index.js",
+  "/absolute/path/to/.codex/mcp/agda-mcp-0.5.2/node_modules/agda-mcp/dist/index.js",
   "--dynamic-workspaces",
 ]
 ```
@@ -84,10 +85,11 @@ avoids that lookup entirely; no global uninstall or npm cache deletion is needed
 
 Verify the installation using the absolute entry point's `--version`, then
 verify the host's live connection separately. The MCP initialization/discovery
-server version (where exposed by the host) should be `0.5.1`;
+server version (where exposed by the host) should be `0.5.2`;
 `agda_server_info` reports the Agda version and adapter, not the server package
 version. With Agda 2.9.0 it should report `version: "2.9.0"`,
-`adapter: "agda-2.9.0"`, and `compatibility: "unverified"`. If it still reports
+`adapter: "agda-2.9.0"`, and `compatibility: "supported"` on 0.5.2. Earlier
+0.5.1 reports `unverified` for that Agda version. If it still reports
 `agda-2.8.0`, the live connection has not picked up the intended server.
 
 Configuration changes apply to newly launched MCP processes, not an already
@@ -96,15 +98,22 @@ one; the available controls depend on the app version, and a Restart button is
 not always present. Closing a window or reopening the app may leave its
 background MCP host running. After refreshing the connection or opening a fresh
 local chat, repeat the live check rather than assuming it reloaded.
-`agda-mcp` itself exposes no restart command or MCP restart tool.
+Version 0.5.2 adds
+[`agda_restart`](README.md#restarting-sessions-or-the-server) with explicit
+`scope: "agda"` (reset sessions/reprobe Agda) and `scope: "server"` (replace
+the supervised MCP worker without dropping the connection). The default
+direct-Node or npm CLI launcher starts the supervisor automatically. Both scopes require idle work and invalidate
+all handles, so reload modules afterward. Full restart reloads code at the
+existing entry-point path; a new installation path or Codex launcher change
+still requires the host to refresh its connection.
 
 ## `unpack && install`
 
 Verify the release checksum, then extract the archive into a stable location:
 
 ```sh
-shasum -a 256 -c agda-mcp-plugin-0.5.1.zip.sha256
-unzip agda-mcp-plugin-0.5.1.zip -d ./plugins
+shasum -a 256 -c agda-mcp-plugin-0.5.2.zip.sha256
+unzip agda-mcp-plugin-0.5.2.zip -d ./plugins
 ```
 
 The resulting `./plugins/agda-mcp-plugin` contains root `plugin.json`,
@@ -261,13 +270,13 @@ npm run build
 npm run test:package
 make pack-plugin
 npm pack --ignore-scripts --pack-destination .plugin-build
-python3 scripts/smoke-plugin.py .plugin-build/agda-mcp-plugin-0.5.1.zip --server-package .plugin-build/agda-mcp-0.5.1.tgz
-python3 scripts/smoke-plugin.py .plugin-build/agda-mcp-plugin-0.5.1.zip --server-package .plugin-build/agda-mcp-0.5.1.tgz --modern
+python3 scripts/smoke-plugin.py .plugin-build/agda-mcp-plugin-0.5.2.zip --server-package .plugin-build/agda-mcp-0.5.2.tgz
+python3 scripts/smoke-plugin.py .plugin-build/agda-mcp-plugin-0.5.2.zip --server-package .plugin-build/agda-mcp-0.5.2.tgz --modern
 ```
 
 The explicit `--server-package` override tests the local tarball with npm exec;
 it does not change the archived pinned command. Without that option the smoke
-test runs the registry pin, which requires 0.5.1 to have been published. The
+test runs the registry pin, which requires 0.5.2 to have been published. The
 legacy and modern checks verify discovered file digests, supporting resource reads, and a temporary
 proof's preview/apply workflow. Publishing remains an explicit release action.
 
