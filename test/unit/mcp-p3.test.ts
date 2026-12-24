@@ -67,6 +67,10 @@ test("the MCP SDK lists the complete surface and invokes the first vertical slic
         "agda_retrieve_goals",
         "agda_server_info",
         "agda_typecheck",
+        "agda_upgrade_apply",
+        "agda_upgrade_check",
+        "agda_upgrade_prepare",
+        "agda_upgrade_rollback",
       ],
     );
 

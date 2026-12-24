@@ -6,7 +6,7 @@ Use a local Agent Plugins-compatible host with stdio MCP and Agent Skills suppor
 Install Node.js 22+ (including `npx`) and Agda separately; Agda 2.8.0 and 2.9.0
 are verified against the complete integration suite and reported as `supported`
 in agda-mcp 0.5.2. Agda libraries remain managed by your Agda setup.
-The plugin downloads `agda-mcp@0.5.2` from npm on first use; it does not bundle
+The plugin downloads `agda-mcp@0.5.3` from npm on first use; it does not bundle
 Node, Agda, the standard library, or the server's npm dependency tree. Internet
 access and npm registry access are needed to populate the npm cache.
 
@@ -16,7 +16,7 @@ checks below before distributing a plugin with a new version pin.
 The portable plugin's `mcp.json` launches the server with:
 
 ```sh
-npx --yes agda-mcp@0.5.2 --dynamic-workspaces
+npx --yes agda-mcp@0.5.3 --dynamic-workspaces
 ```
 
 The npm version is pinned, rather than following `latest`; npm resolves its
@@ -33,13 +33,13 @@ checkouts. These commands use a POSIX shell and do not replace a global
 `agda-mcp` installation:
 
 ```sh
-agda_mcp_install="$HOME/.codex/mcp/agda-mcp-0.5.2"
+agda_mcp_install="$HOME/.codex/mcp/agda-mcp-0.5.3"
 npm install --prefix "$agda_mcp_install" --ignore-scripts --no-audit --no-fund \
-  --save-exact agda-mcp@0.5.2
+  --save-exact agda-mcp@0.5.3
 
 command -v node
 node "$agda_mcp_install/node_modules/agda-mcp/dist/index.js" --version
-# Expected: 0.5.2
+# Expected: 0.5.3
 ```
 
 The dedicated directory contains `package.json`, `package-lock.json`, and
@@ -57,7 +57,7 @@ commands and should not rely on shell expansion.
 [mcp_servers.agda]
 command = "/absolute/path/to/node"
 args = [
-  "/absolute/path/to/.codex/mcp/agda-mcp-0.5.2/node_modules/agda-mcp/dist/index.js",
+  "/absolute/path/to/.codex/mcp/agda-mcp-0.5.3/node_modules/agda-mcp/dist/index.js",
   "--dynamic-workspaces",
 ]
 ```
@@ -85,10 +85,10 @@ avoids that lookup entirely; no global uninstall or npm cache deletion is needed
 
 Verify the installation using the absolute entry point's `--version`, then
 verify the host's live connection separately. The MCP initialization/discovery
-server version (where exposed by the host) should be `0.5.2`;
+server version (where exposed by the host) should be `0.5.3`;
 `agda_server_info` reports the Agda version and adapter, not the server package
 version. With Agda 2.9.0 it should report `version: "2.9.0"`,
-`adapter: "agda-2.9.0"`, and `compatibility: "supported"` on 0.5.2. Earlier
+`adapter: "agda-2.9.0"`, and `compatibility: "supported"` on 0.5.3. Earlier
 0.5.1 reports `unverified` for that Agda version. If it still reports
 `agda-2.8.0`, the live connection has not picked up the intended server.
 
@@ -112,8 +112,8 @@ still requires the host to refresh its connection.
 Verify the release checksum, then extract the archive into a stable location:
 
 ```sh
-shasum -a 256 -c agda-mcp-plugin-0.5.2.zip.sha256
-unzip agda-mcp-plugin-0.5.2.zip -d ./plugins
+shasum -a 256 -c agda-mcp-plugin-0.5.3.zip.sha256
+unzip agda-mcp-plugin-0.5.3.zip -d ./plugins
 ```
 
 The resulting `./plugins/agda-mcp-plugin` contains root `plugin.json`,
@@ -270,13 +270,13 @@ npm run build
 npm run test:package
 make pack-plugin
 npm pack --ignore-scripts --pack-destination .plugin-build
-python3 scripts/smoke-plugin.py .plugin-build/agda-mcp-plugin-0.5.2.zip --server-package .plugin-build/agda-mcp-0.5.2.tgz
-python3 scripts/smoke-plugin.py .plugin-build/agda-mcp-plugin-0.5.2.zip --server-package .plugin-build/agda-mcp-0.5.2.tgz --modern
+python3 scripts/smoke-plugin.py .plugin-build/agda-mcp-plugin-0.5.3.zip --server-package .plugin-build/agda-mcp-0.5.3.tgz
+python3 scripts/smoke-plugin.py .plugin-build/agda-mcp-plugin-0.5.3.zip --server-package .plugin-build/agda-mcp-0.5.3.tgz --modern
 ```
 
 The explicit `--server-package` override tests the local tarball with npm exec;
 it does not change the archived pinned command. Without that option the smoke
-test runs the registry pin, which requires 0.5.2 to have been published. The
+test runs the registry pin, which requires 0.5.3 to have been published. The
 legacy and modern checks verify discovered file digests, supporting resource reads, and a temporary
 proof's preview/apply workflow. Publishing remains an explicit release action.
 
@@ -285,3 +285,50 @@ proof's preview/apply workflow. Publishing remains an explicit release action.
 - [Portable plugin structure and local marketplaces](https://developers.openai.com/plugins/build/plugins)
 - [OpenAI desktop-only submission requirements](https://developers.openai.com/plugins/deploy/desktop-only)
 - [MCP Skills extension](https://skills.extensions.modelcontextprotocol.io/specification/stable/skills)
+
+## Opt-in stable upgrade launcher
+
+The upgrade protocol is available since 0.5.3. Install that release into a
+stable bootstrap directory; published 0.5.2 cannot bootstrap this feature:
+
+```sh
+agda_mcp_launcher="$HOME/.codex/mcp/agda-mcp-launcher"
+npm install --prefix "$agda_mcp_launcher" --ignore-scripts --no-audit --no-fund \
+  --save-exact agda-mcp@0.5.3
+node "$agda_mcp_launcher/node_modules/agda-mcp/dist/index.js" --version
+# Expected: 0.5.3
+```
+Point Codex directly at that installation and opt in with an absolute private
+store path (replace all placeholders):
+
+```toml
+[mcp_servers.agda]
+command = "/absolute/path/to/node"
+args = ["/absolute/path/to/agda-mcp-launcher/node_modules/agda-mcp/dist/index.js", "--dynamic-workspaces"]
+env = { AGDA_MCP_UPGRADE_DIR = "/absolute/path/to/agda-mcp-releases" }
+```
+
+Retain existing flags and environment settings. Keep the bootstrap installation
+and its Node executable in place. Refresh the host connection once after this
+migration; thereafter the bootstrap supervisor reads its atomic `active.json`
+selection at startup. The launcher path stays fixed as workers upgrade. The
+`--version` flag reports the bootstrap package; check the MCP negotiation
+metadata or upgrade receipt for the active worker version.
+
+Use the [check → prepare → apply workflow](README.md#upgrading-through-mcp).
+Node and npm must be available to the supervisor; the npm subprocess uses the
+official HTTPS registry, ignores user/project npm configuration, and disables
+install scripts. It does not update global npm packages or Agda. The store
+must be writable only by your user. Share a store only among launchers with the
+same bootstrap installation. Operations take an exclusive `operation.lock`;
+a stale lock after a crash requires checking `operation.lock/owner.json` and
+confirming that its owning launcher has exited before removing it. An already-running chat stays on its current worker
+when another chat upgrades.
+
+Retain the bootstrap, active and previous installations for rollback. Other
+prepared directories are not automatically deleted; remove unused ones only
+when no live launcher uses them. If a selected worker can no longer start,
+stop affected launchers, back up then remove `active.json`, and reconnect to
+fall back to the bootstrap installation. A supervisor crash still requires
+host reconnection. These tools do not change Codex configuration or upgrade
+the supervisor binary itself.

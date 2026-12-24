@@ -1,3 +1,5 @@
+import { UpgradeStore, type UpgradeRequest, type UpgradeTarget } from "./upgrade.js";
+import { VERSION } from "../version.js";
 import { fork, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
@@ -28,7 +30,7 @@ function id(frame: Frame): string | number | undefined {
 /** Keep the client-facing pipes alive while a quiescent worker is replaced.
  * Only protocol negotiation is replayed. Tool calls and mutations never are. */
 export async function runSupervisedStdio(options: StdioServerOptions = {},
-  dependencies: { readonly entrypoint?: string } = {}): Promise<void> {
+  dependencies: { readonly entrypoint?: string; readonly upgradeStore?: UpgradeStore } = {}): Promise<void> {
   const environment = { ...(options.environment ?? process.env) };
   if (options.serverOptions) {
     const configured = environment.AGDA_MCP_OPTIONS?.trim();
@@ -37,6 +39,11 @@ export async function runSupervisedStdio(options: StdioServerOptions = {},
     });
   }
   const entrypoint = dependencies.entrypoint ?? fileURLToPath(new URL("../index.js", import.meta.url));
+  const store = dependencies.upgradeStore ?? (environment.AGDA_MCP_UPGRADE_DIR
+    ? new UpgradeStore(environment.AGDA_MCP_UPGRADE_DIR, { entrypoint, version: VERSION }) : undefined);
+  let current = store ? (await store.state()).active : { entrypoint, version: VERSION };
+  let prepared: UpgradeTarget | undefined;
+  let upgradeBusy = false;
   const pending = new Set<string | number>();
   const serverRequests = new Set<string | number>();
   let initialize: Frame | undefined;
@@ -44,7 +51,7 @@ export async function runSupervisedStdio(options: StdioServerOptions = {},
   let initialized: Frame | undefined;
   let active: Worker;
   let replacement: Worker | undefined;
-  let handover: { old: Worker; next: Worker; requestId: string | number } | undefined;
+  let handover: { old: Worker; next: Worker; requestId: string | number; restore?: () => Promise<void> } | undefined;
   let restarting = false;
   let closed = false;
   let finish!: () => void;
@@ -84,9 +91,10 @@ export async function runSupervisedStdio(options: StdioServerOptions = {},
     });
   }
 
-  async function prepareRestart(worker: Worker, message: RestartRequest) {
+  async function prepareRestart(worker: Worker, message: RestartRequest | UpgradeRequest, target?: UpgradeTarget, beforeReply?: () => Promise<void>) {
     const reply = (value: Omit<RestartReply, "type" | "token">) => {
-      if (worker.child.connected) worker.child.send({ type: "agda-mcp/restart-reply", token: message.token, ...value } satisfies RestartReply);
+      if (worker.child.connected) worker.child.send({ type: message.type === "agda-mcp/upgrade" ? "agda-mcp/upgrade-reply" : "agda-mcp/restart-reply", token: message.token, ...value,
+        ...(message.type === "agda-mcp/upgrade" && value.error ? { error: { ...value.error, code: value.error.code === "SERVER_BUSY" ? "SERVER_BUSY" : "UPGRADE_UNAVAILABLE" } } : {}) });
     };
     const requestId = pending.values().next().value;
     if (worker !== active || restarting || pending.size !== 1 || requestId === undefined || serverRequests.size) {
@@ -94,8 +102,10 @@ export async function runSupervisedStdio(options: StdioServerOptions = {},
       return;
     }
     restarting = true;
+    const previousCurrent = current;
+    let persistedBefore: Awaited<ReturnType<UpgradeStore["state"]>> | undefined;
     try {
-      replacement = start();
+      replacement = start(target?.entrypoint);
       let version: unknown;
       if (initialize) {
         const response = await request(replacement, "initialize", initialize.params);
@@ -113,30 +123,40 @@ export async function runSupervisedStdio(options: StdioServerOptions = {},
       if (typeof version !== "string" || replacement.child.pid === undefined || replacement.child.exitCode !== null || !replacement.child.connected) {
         throw new Error("Replacement worker did not become ready with a server version");
       }
+      if (target && version !== target.version) throw new Error("Replacement version differs from prepared version");
       if (closed) throw new Error("Client disconnected during restart");
-      handover = { old: worker, next: replacement, requestId };
+      const previousState = store && target ? await store.state() : undefined;
+      if (store && target) { await store.save({ active: target, previous: current }); persistedBefore = previousState; }
+      handover = { old: worker, next: replacement, requestId,
+        ...(previousState && store ? { restore: () => store.save(previousState) } : {}) };
+      if (target) current = target;
       const result: RestartResult = {
         scope: "server", restarted: true, serverVersion: version, workerPid: replacement.child.pid,
         invalidated: ["workspaces", "goals", "jobs"],
       };
+      await beforeReply?.();
       reply({ result });
     } catch (error: unknown) {
+      if (persistedBefore && store) await store.save(persistedBefore);
+      current = previousCurrent;
+      handover = undefined;
       if (replacement) await stop(replacement);
       replacement = undefined;
       restarting = false;
+      await beforeReply?.();
       reply({ error: { code: "RESTART_UNAVAILABLE", message: error instanceof Error ? error.message : String(error) } });
     }
   }
 
-  function start(): Worker {
-    const child = fork(entrypoint, ["--stdio-worker"], {
+  function start(workerEntrypoint = current.entrypoint): Worker {
+    const child = fork(workerEntrypoint, ["--stdio-worker"], {
       cwd: options.cwd ?? process.cwd(), env: environment, silent: true, execArgv: [],
     });
     let exited!: () => void;
     const worker: Worker = { child, replies: new Map(), retiring: false,
       exited: new Promise(resolve => { exited = resolve; }) };
     child.stderr!.on("data", (chunk: Buffer) => process.stderr.write(chunk));
-    child.stdin!.on("error", error => { if (!worker.retiring && !closed) fail(error); });
+    child.stdin!.on("error", error => { if (!worker.retiring && !closed && worker === active) fail(error); });
     const lines = createInterface({ input: child.stdout! });
     lines.on("line", (line) => {
       const frame = parse(line);
@@ -155,10 +175,11 @@ export async function runSupervisedStdio(options: StdioServerOptions = {},
       }
       if (handover?.old === worker && responseId === handover.requestId && frame && !frame.method) {
         const next = handover.next;
+        const restore = handover.restore;
         handover = undefined;
         // Do not hand over if the old worker failed to encode its tool result.
         if (frame.error || (frame.result as Frame | undefined)?.isError) {
-          void stop(next).then(() => { replacement = undefined; restarting = false; output(line, worker); });
+          void stop(next).then(async () => { await restore?.(); if (store) current = (await store.state()).active; replacement = undefined; restarting = false; output(line, worker); });
           return;
         }
         active = next;
@@ -169,12 +190,20 @@ export async function runSupervisedStdio(options: StdioServerOptions = {},
       output(line, worker);
     });
     child.on("message", (value: unknown) => {
+      const upgrade = value as UpgradeRequest | null;
+      if (upgrade?.type === "agda-mcp/upgrade" && typeof upgrade.token === "string") {
+        void handleUpgrade(worker, upgrade).catch(error => fail(error instanceof Error ? error : new Error(String(error))));
+        return;
+      }
       const message = value as Partial<RestartRequest> | null;
       if (message?.type === "agda-mcp/restart" && typeof message.token === "string") {
         void prepareRestart(worker, message as RestartRequest).catch(error => fail(error instanceof Error ? error : new Error(String(error))));
       }
     });
-    child.on("error", fail);
+    child.on("error", error => {
+      for (const waiter of worker.replies.values()) waiter.reject(error);
+      if (worker === active && !worker.retiring) fail(error);
+    });
     child.on("exit", (code, signal) => {
       exited();
       for (const waiter of worker.replies.values()) waiter.reject(new Error(`Worker exited (${code ?? signal})`));
@@ -188,12 +217,60 @@ export async function runSupervisedStdio(options: StdioServerOptions = {},
     return worker;
   }
 
+  async function handleUpgrade(worker: Worker, message: UpgradeRequest) {
+    const reply = (result?: Record<string, unknown>, error?: { code: string; message: string }) => {
+      if (worker.child.connected) worker.child.send({ type: "agda-mcp/upgrade-reply", token: message.token,
+        ...(error ? { error } : { result }) });
+    };
+    if (worker !== active || restarting || upgradeBusy || pending.size !== 1 || serverRequests.size) {
+      reply(undefined, { code: "SERVER_BUSY", message: "Wait for other requests before upgrading" }); return;
+    }
+    if (!store) { reply(undefined, { code: "UPGRADE_UNAVAILABLE", message: "Set an absolute AGDA_MCP_UPGRADE_DIR on the stable launcher" }); return; }
+    upgradeBusy = true;
+    let unlock: (() => Promise<void>) | undefined;
+    const release = async () => { const cleanup = unlock; unlock = undefined; await cleanup?.(); upgradeBusy = false; };
+    let result: Record<string, unknown> | undefined;
+    let failure: { code: string; message: string } | undefined;
+    let switched = false;
+    try {
+      unlock = await store.lock();
+      if (message.action === "check") result = { ...await store.check(), runningVersion: current.version, workerPid: worker.child.pid, launcherVersion: VERSION };
+      else if (message.action === "prepare") {
+        prepared = undefined;
+        const candidate = await store.prepare(message.version ?? "");
+        const probe = start(candidate.entrypoint);
+        try {
+          const response = initialize
+            ? await request(probe, "initialize", initialize.params)
+            : await request(probe, "server/discover", { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } });
+          const result = response.result as Frame;
+          const info = (result.serverInfo ?? (result._meta as Frame | undefined)?.["io.modelcontextprotocol/serverInfo"]) as Frame | undefined;
+          if (info?.name !== "agda-mcp" || info.version !== candidate.version) throw new Error("Prepared worker identity mismatch");
+          if (initialize && initialized) probe.child.stdin!.write(JSON.stringify(initialized) + "\n");
+          const catalog = await request(probe, "tools/list", initialize ? {} : { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } });
+          const names = ((catalog.result as Frame).tools as Frame[]).map(tool => tool.name);
+          if (!["agda_restart", "agda_upgrade_check", "agda_upgrade_prepare", "agda_upgrade_apply", "agda_upgrade_rollback"].every(name => names.includes(name))) throw new Error("Release lacks supervised upgrade/rollback tools; use a host-managed installation instead");
+          prepared = candidate;
+        } finally { await stop(probe); }
+        result = { preparedVersion: candidate.version, prepared: true, activated: false };
+      } else if (message.action === "apply" || message.action === "rollback") {
+        if ((await store.state()).active.entrypoint !== current.entrypoint) throw new Error("Another launcher changed the active installation; reconnect this host before switching");
+        const target = message.action === "rollback" ? (await store.state()).previous : prepared;
+        if (!target || (message.action === "apply" && target.version !== message.version)) throw new Error("No matching prepared/previous installation; prepare the exact version first");
+        switched = true;
+        await prepareRestart(worker, message, target, release);
+      } else throw new Error("Unknown upgrade operation");
+    } catch (error) { failure = { code: error instanceof Error && "code" in error && error.code === "SERVER_BUSY" ? "SERVER_BUSY" : "UPGRADE_UNAVAILABLE", message: error instanceof Error ? error.message : String(error) }; }
+    finally { await release(); }
+    if (!switched || failure) reply(result, failure);
+  }
+
   const input = createInterface({ input: process.stdin });
   active = start();
   input.on("line", line => {
     const frame = parse(line);
     const requestId = frame && id(frame);
-    if (restarting && frame?.method && requestId !== undefined) {
+    if ((restarting || upgradeBusy) && frame?.method && requestId !== undefined) {
       output(JSON.stringify({ jsonrpc: "2.0", id: requestId, error: { code: -32000,
         message: "Server restart in progress; wait for the restart result", data: { code: "SERVER_BUSY", recoverable: true } } }), active);
       return;

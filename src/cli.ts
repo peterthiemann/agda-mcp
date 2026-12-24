@@ -24,6 +24,7 @@ The supervised launcher supports agda_restart with scope agda or server.
 Options:
       --apply-edits         Apply and typecheck transformations in place by default
       --dynamic-workspaces  Allow load requests to select their workspace root
+      AGDA_MCP_UPGRADE_DIR  Absolute private store path; opts into pinned MCP upgrades
   -h, --help                Show this help text
   -V, --version             Show the package version
 `;

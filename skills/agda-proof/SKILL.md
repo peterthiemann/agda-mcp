@@ -45,3 +45,12 @@ For a requested restart, use `agda_restart` when available: `scope:"agda"` reset
 Read `isError` and the structured error's `code`, `details`, `recoverable`, and `guidance`. Schema failures may instead be MCP validation errors. Correct invalid arguments before retrying. For `SOURCE_CHANGED` or `STALE_GOAL_HANDLE`, reload/typecheck and reselect the intended goal from fresh state. For unknown workspace or no active module, load again. After `RESTORE_FAILED` or a process exit reload before trusting prior state.
 
 For unsupported edit shapes, inspect evidence and use a carefully scoped source edit if authorized, then typecheck. Do not force an ambiguous literate edit. For missing Agda, unsupported protocol, or unauthorized roots explain the required setup; do not silently expand access. For timeouts/output limits simplify or adjust the relevant limit only when justified. Do not blindly retry mutations after uncertain failure: inspect disk and reload first. Stop repeating an unchanged failing call. See [error details](references/tools.md#error-contract).
+
+For an explicit server upgrade request, use `agda_upgrade_check`, then
+`agda_upgrade_prepare({version:"X.Y.Z"})` and `agda_upgrade_apply` with that exact
+version when those tools are available. Preparation installs and executes the
+release for validation; do not infer upgrade authorization from a proof task.
+`agda_upgrade_rollback({})` selects the previous installation. These tools require
+an opted-in stable supervisor, preserve stdio, and switching invalidates all
+handles. Reload modules afterward. A host catalog refresh may still be needed;
+older servers cannot bootstrap this feature. See [tool reference](references/tools.md).

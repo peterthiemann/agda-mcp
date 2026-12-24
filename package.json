@@ -1,6 +1,6 @@
 {
   "name": "agda-mcp",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "An MCP server for Agda's interaction protocol",
   "type": "module",
   "engines": {

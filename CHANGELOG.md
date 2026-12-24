@@ -5,6 +5,15 @@ first.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-24
+
+### Added
+
+- Opt-in supervised MCP upgrades: check official npm releases, prepare an exact
+  release with integrity and negotiation checks, apply it without dropping stdio,
+  or roll back. A stable launcher retains a durable active/previous selection;
+  host catalog refresh and supervisor updates remain host responsibilities.
+
 ## [0.5.2] - 2026-12-24
 
 ### Added

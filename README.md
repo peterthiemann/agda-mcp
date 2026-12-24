@@ -122,7 +122,7 @@ These commands install the published npm version; see
 [INSTALL.md](INSTALL.md) for plugin installation and local-package testing.
 
 For Codex, prefer the [dedicated pinned launcher](INSTALL.md#install--pin-reliable-codex-launcher):
-install `agda-mcp@0.5.2` outside your checkouts and launch its absolute entry point
+install `agda-mcp@0.5.3` outside your checkouts and launch its absolute entry point
 with Node. This avoids `npx` resolving an old global executable when run inside
 a matching source checkout; verify the live connection after changing launchers.
 
@@ -280,7 +280,7 @@ modern top-level `serverInfo` field. Unsupported version claims are
 rejected on every request, including after the connection has been established.
 
 Existing clients continue to use `initialize` and `notifications/initialized`
-with the same 19 tools, inputs, normalized payloads, and application job handles.
+with the same 23 tools, inputs, normalized payloads, and application job handles.
 A modern discovery probe can be followed by a legacy initialization on the same
 stdio connection. No flag or separate executable is needed. Modern-capable SDK
 clients can opt into automatic negotiation or pin `2026-07-28`; old SDK clients
@@ -310,7 +310,7 @@ remains the host's responsibility. When both the plugin and server expose the
 skill, hosts should preserve its origin rather than silently substituting one
 copy for the other.
 
-The plugin pins `agda-mcp@0.5.2`. Test local package changes with
+The plugin pins `agda-mcp@0.5.3`. Test local package changes with
 `npm run test:package` and the local-package smoke option in INSTALL.md.
 
 ## Configuration
@@ -432,6 +432,10 @@ Registered imports may live elsewhere.
 | Tool | Purpose |
 | --- | --- |
 | `agda_server_info` | Report Agda discovery, compatibility, capabilities, and sessions |
+| `agda_upgrade_check` | Check the official npm registry for a stable server release |
+| `agda_upgrade_prepare` | Install and verify an exact release without activating it |
+| `agda_upgrade_apply` | Activate a prepared release while preserving stdio |
+| `agda_upgrade_rollback` | Switch back to the previous installation |
 | `agda_restart` | Reset Agda sessions or replace the supervised MCP worker without disconnecting |
 | `agda_load_module` | Select a workspace and load/typecheck one top-level module |
 | `agda_typecheck` | Reload/typecheck the active workspace module |
@@ -697,10 +701,10 @@ For a release, synchronize `package.json`, `package-lock.json`, `src/version.ts`
 `plugin.json`, and the exact `agda-mcp@X.Y.Z` pin in `mcp.json`. Update the
 versioned examples in INSTALL.md as well. The npm version command updates only
 the two npm metadata files; it does not update the source constant or plugin
-configuration. For example, to prepare version 0.5.2:
+configuration. For example, to prepare version 0.5.3:
 
 ```sh
-npm version 0.5.2 --allow-same-version --no-git-tag-version
+npm version 0.5.3 --allow-same-version --no-git-tag-version
 # Update src/version.ts, plugin.json, mcp.json, and INSTALL.md to match.
 npm run typecheck
 npm run test:all
@@ -710,10 +714,10 @@ make check-plugin
 make pack-plugin
 # Run both local-tarball smoke checks from INSTALL.md before publishing.
 git add package.json package-lock.json src/version.ts plugin.json mcp.json INSTALL.md
-git commit -m "Release 0.5.2"
+git commit -m "Release 0.5.3"
 git push
-git tag -a release-0.5.2 -m "Release 0.5.2"
-git push origin release-0.5.2
+git tag -a release-0.5.3 -m "Release 0.5.3"
+git push origin release-0.5.3
 ```
 
 Commit the complete implementation and skill before tagging, including all new
@@ -762,3 +766,50 @@ of the software.
 - [Initial design](./DESIGN.md)
 - [Implementation plan](./IMPLEMENTATION_PLAN.md)
 - [MIT license](./LICENSE)
+
+## Upgrading through MCP
+
+Available since agda-mcp 0.5.3; earlier releases do not provide these tools.
+After a one-time migration to an upgrade-enabled stable launcher (see
+[installation](INSTALL.md#opt-in-stable-upgrade-launcher)), use this sequence:
+
+```text
+agda_upgrade_check({})
+agda_upgrade_prepare({"version":"X.Y.Z"})
+agda_upgrade_apply({"version":"X.Y.Z"})
+# rollback target, if needed:
+agda_upgrade_rollback({})
+```
+
+Substitute an exact stable release version. `check` returns `active`, optional
+`previous`, `availableVersion`, `runningVersion`, `workerPid`, and
+`launcherVersion`. The durable `active` selection can differ from this chat's
+`runningVersion` when another chat has upgraded. `prepare` returns `preparedVersion`,
+`prepared:true`, and `activated:false`: npm installs into a fresh private
+subdirectory with lifecycle scripts disabled, checks the package identity and
+SHA-512 integrity against official registry metadata, then negotiates MCP and
+checks for lifecycle tools in a separate worker. Integrity checks establish
+consistency with the registry; they do not establish that release code is safe.
+Preparation executes the selected server code for negotiation. Only request
+installation of a release you trust. No arbitrary package, registry, URL, tag,
+version range, or shell command is accepted.
+
+`apply` and `rollback` return the same lifecycle receipt as a server restart,
+including the actual `serverVersion` and `workerPid`. They revalidate candidate
+startup, preserve the client pipes, and invalidate all workspace, goal, and job
+handles. Failed startup leaves the existing worker and durable selection intact.
+Only negotiation is replayed. Load modules again after switching. New tool
+catalogs may still require a host refresh; the server cannot force that refresh.
+Existing workers in other chats keep their current release. If another launcher
+has changed the shared selection, reconnect the stale host before switching.
+
+Upgrades require idle work and an upgrade-enabled supervisor; embeddings and
+ordinary launchers return `UPGRADE_UNAVAILABLE`. Wait after `SERVER_BUSY` rather
+than cancelling or replaying operations automatically. Allow a client timeout of
+at least six minutes for registry/install operations. On a timeout or lost
+response, check status before retrying. `prepare` is scoped to the current
+supervisor lifetime, so repeat preparation after restarting the launcher.
+A worker switch persists across launcher restarts, but does not replace the
+supervisor itself. New supervisor functionality still requires a host-managed
+launcher update. Older releases without the lifecycle tools are rejected during
+preparation to avoid losing the MCP rollback path.

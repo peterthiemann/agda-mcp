@@ -119,6 +119,7 @@ def main():
                 listed = request("tools/list", {})
                 names = {tool["name"] for tool in listed["tools"]}
                 expected = {
+                    "agda_upgrade_check", "agda_upgrade_prepare", "agda_upgrade_apply", "agda_upgrade_rollback",
                     "agda_server_info", "agda_restart", "agda_load_module", "agda_typecheck", "agda_retrieve_goals",
                     "agda_retrieve_context", "agda_retrieve_contexts", "agda_retrieve_constraints",
                     "agda_query_metavariables", "agda_infer_type", "agda_normalize_expression",
@@ -160,7 +161,7 @@ def main():
                 assert restarted["serverVersion"] == manifest["version"], restarted
                 reloaded = call("agda_load_module", {"modulePath": str(module), "workspaceRoot": str(proof)})
                 assert reloaded["checked"] and not reloaded["goals"], reloaded
-                print(f"Archive {'modern' if args.modern else 'legacy'} smoke OK: npm server {manifest['version']}, 19 tools, verified skill resources, preview unchanged, applied proof checked, both restart scopes verified")
+                print(f"Archive {'modern' if args.modern else 'legacy'} smoke OK: npm server {manifest['version']}, 23 tools, verified skill resources, preview unchanged, applied proof checked, both restart scopes verified")
             except Exception:
                 stderr.flush()
                 stderr.seek(0)

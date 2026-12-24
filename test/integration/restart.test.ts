@@ -160,3 +160,68 @@ lines.on('line',line=>{
     assert.deepEqual(await wire.call("agda_server_info", {}), { loadedCode: "updated" });
   } finally { await wire.close(); await rm(directory, { recursive: true, force: true }); }
 });
+
+for (const era of ["legacy", "modern"] as const) {
+  test(`${era} pinned upgrade prepares, applies, rolls back and persists without disconnecting`, { timeout: 45_000 }, async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "agda-upgrade-"));
+    const launcher = path.join(directory, "launcher.mjs");
+    const marker = path.join(directory, "reject-candidate");
+    const index = path.resolve(".test-dist/src/index.js");
+    const supervisor = pathToFileURL(path.resolve(".test-dist/src/mcp/supervisor.js")).href;
+    const upgrade = pathToFileURL(path.resolve(".test-dist/src/mcp/upgrade.js")).href;
+    const { VERSION } = await import("../../src/version.js");
+    const candidateVersion = "0.5.99";
+    // Fake only the npm boundary: exercise real worker startup, protocol
+    // negotiation, IPC, package identity/integrity checks and durable pointers.
+    await writeFile(launcher, `import {runSupervisedStdio} from ${JSON.stringify(supervisor)};
+import {UpgradeStore} from ${JSON.stringify(upgrade)};
+import {mkdir,writeFile,cp,rename,symlink} from 'node:fs/promises';
+import path from 'node:path';
+const version=${JSON.stringify(candidateVersion)};
+const store=new UpgradeStore(${JSON.stringify(path.join(directory, "store"))},{entrypoint:${JSON.stringify(index)},version:${JSON.stringify(VERSION)}},async args=>{
+ if(args[0]==='view')return JSON.stringify(args[1]==='agda-mcp'?version:{version,'dist.integrity':'sha512-YWJj'});
+ const prefix=args[args.indexOf('--prefix')+1];
+ const pkg=path.join(prefix,'node_modules/agda-mcp');await mkdir(path.join(pkg,'dist'),{recursive:true});
+ await writeFile(path.join(pkg,'package.json'),JSON.stringify({name:'agda-mcp',version}));
+ await writeFile(path.join(prefix,'package-lock.json'),JSON.stringify({packages:{'node_modules/agda-mcp':{integrity:'sha512-YWJj'}}}));
+ await cp(${JSON.stringify(path.resolve(".test-dist/src"))},path.join(pkg,'dist'),{recursive:true});
+ await cp(${JSON.stringify(path.resolve("skills"))},path.join(pkg,'skills'),{recursive:true});
+ await symlink(${JSON.stringify(path.resolve("node_modules"))},path.join(pkg,'node_modules'),'dir');
+ await writeFile(path.join(pkg,'dist/version.js'),'export const VERSION = '+JSON.stringify(version)+';');
+ await rename(path.join(pkg,'dist/index.js'),path.join(pkg,'dist/worker-entry.js'));
+ await writeFile(path.join(pkg,'dist/index.js'),${JSON.stringify(`import {existsSync} from 'node:fs';if(existsSync(${JSON.stringify(marker)}))process.exit(1);await import('./worker-entry.js');`)});
+ return '';
+});
+await runSupervisedStdio({}, {upgradeStore:store});\n`);
+    let wire = await connect(era, [launcher], getDefaultEnvironment());
+    try {
+      const checked = await wire.call("agda_upgrade_check", {});
+      assert.equal(checked.availableVersion, candidateVersion);
+      const notPrepared = await wire.raw("agda_upgrade_apply", { version: candidateVersion });
+      assert.equal(notPrepared.isError, true);
+      const prepared = await wire.call("agda_upgrade_prepare", { version: candidateVersion });
+      assert.equal(prepared.activated, false);
+      assert.equal(prepared.preparedVersion, candidateVersion);
+      await writeFile(marker, "fail");
+      const failed = await wire.raw("agda_upgrade_apply", { version: candidateVersion });
+      assert.equal(failed.isError, true);
+      assert.equal((await wire.call("agda_upgrade_check", {})).availableVersion, candidateVersion);
+      await rm(marker);
+      const applied = await wire.call("agda_upgrade_apply", { version: candidateVersion });
+      assert.equal(applied.restarted, true);
+      assert.equal(applied.serverVersion, candidateVersion);
+      assert.deepEqual(applied.invalidated, ["workspaces", "goals", "jobs"]);
+      const state = await wire.call("agda_upgrade_check", {});
+      assert.notEqual((state.active as Body).entrypoint, index);
+      assert.equal((state.previous as Body).entrypoint, index);
+      await wire.close();
+      wire = await connect(era, [launcher], getDefaultEnvironment());
+      assert.deepEqual((await wire.call("agda_upgrade_check", {})).active, state.active);
+      const rolledBack = await wire.call("agda_upgrade_rollback", {});
+      assert.equal(rolledBack.restarted, true);
+      assert.equal(rolledBack.serverVersion, VERSION);
+      assert.equal(((await wire.call("agda_upgrade_check", {})).active as Body).entrypoint, index);
+      assert.notEqual(applied.workerPid, rolledBack.workerPid);
+    } finally { await wire.close(); await rm(directory, { recursive: true, force: true }); }
+  });
+}

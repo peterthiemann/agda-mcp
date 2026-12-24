@@ -38,6 +38,11 @@ test("restart refuses running jobs without cancellation, then routes both idle s
       assert.equal((result.structuredContent as Record<string, unknown> | undefined)?.code, "SERVER_BUSY");
       assert.equal(jobs.list()[0]?.state, "running");
     }
+    for (const action of ["check", "prepare", "apply", "rollback"]) {
+      const result = await client.callTool({ name: `agda_upgrade_${action}`, arguments: action === "prepare" || action === "apply" ? { version: "0.5.3" } : {} });
+      assert.equal(result.isError, true);
+      assert.equal((result.structuredContent as Record<string, unknown> | undefined)?.code, "SERVER_BUSY");
+    }
     assert.deepEqual(scopes, []);
     release();
     if (pending.kind === "deferred") await jobs.await(pending.job.id, 1000);
@@ -65,5 +70,11 @@ test("embeddings without lifecycle controls return RESTART_UNAVAILABLE", async (
     const result = await client.callTool({ name: "agda_restart", arguments: { scope: "server" } });
     assert.equal(result.isError, true);
     assert.equal((result.structuredContent as Record<string, unknown> | undefined)?.code, "RESTART_UNAVAILABLE");
+    const unavailable = await client.callTool({ name: "agda_upgrade_check", arguments: {} });
+    assert.equal((unavailable.structuredContent as Record<string, unknown> | undefined)?.code, "UPGRADE_UNAVAILABLE");
+    for (const arguments_ of [{}, {version:"latest"}, {version:"0.5.3", force:true}]) {
+      const invalid = await client.callTool({name:"agda_upgrade_prepare", arguments:arguments_});
+      assert.equal(invalid.isError, true);
+    }
   } finally { await client.close(); await server.close(); }
 });

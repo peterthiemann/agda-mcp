@@ -60,6 +60,10 @@ test("the compiled CLI serves the full tool surface over clean stdio framing", a
         "agda_retrieve_goals",
         "agda_server_info",
         "agda_typecheck",
+        "agda_upgrade_apply",
+        "agda_upgrade_check",
+        "agda_upgrade_prepare",
+        "agda_upgrade_rollback",
       ],
     );
     const info = await client.callTool({ name: "agda_server_info", arguments: {} });

@@ -47,7 +47,7 @@ test("modern stdio supports discovery, roots MRTR, queries and incremental proof
   try {
     await client.connect(transport);
     assert.equal(client.getProtocolEra(), "modern");
-    assert.equal((await client.listTools()).tools.length, 19);
+    assert.equal((await client.listTools()).tools.length, 23);
     const skills = await client.request({ method: "skills/list", params: {} }, z.object({
       skills: z.array(z.object({ uri: z.string() })),
     }));

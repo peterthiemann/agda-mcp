@@ -1,3 +1,4 @@
+import { upgradeWorker, releasePattern } from "./upgrade.js";
 import { fileURLToPath } from "node:url";
 import * as z from "zod/v4";
 
@@ -120,6 +121,7 @@ const RECOVERY_GUIDANCE = Object.freeze({
   UNKNOWN_JOB: "The job already completed and was collected, or the id is wrong; list jobs with agda_job_list.",
   JOB_CANCELLED: "The job was cancelled; reissue the original tool call if you still need the result.",
   SERVER_BUSY: "Wait for running requests and jobs to finish, or cancel them explicitly, before restarting.",
+  UPGRADE_UNAVAILABLE: "Use a supervised stable launcher with an absolute AGDA_MCP_UPGRADE_DIR; check status before retrying.",
   RESTART_UNAVAILABLE: "Use the supervised agda-mcp CLI for full restart; reconnect through the host if the worker has crashed.",
 } satisfies Record<ApplicationError["code"], string>);
 
@@ -369,6 +371,23 @@ export function createAgdaMcpServer(
     }
     return registry;
   };
+
+  for (const action of ["check", "prepare", "apply", "rollback"] as const) {
+    server.registerTool(`agda_upgrade_${action}`, {
+      description: action === "check" ? "Check the official npm registry for the latest stable agda-mcp release. Requires an upgrade-enabled supervisor."
+        : action === "prepare" ? "Install an exact agda-mcp release from the official npm registry with scripts disabled, verify integrity, and negotiate MCP in isolation. Does not switch workers."
+        : "Switch to the prepared release (apply) or previous installation (rollback). Requires idle requests/jobs; invalidates all workspace, goal and job handles. Host tool catalog refresh may be required.",
+      inputSchema: action === "prepare" || action === "apply"
+        ? z.object({ version: z.string().regex(releasePattern) }).strict() : z.object({}).strict(),
+      annotations: { readOnlyHint: action === "check", destructiveHint: action === "apply" || action === "rollback", idempotentHint: false },
+    }, async (call) => {
+      try {
+        if ((await jobs()).list().some(job => job.state === "running")) throw new ApplicationError("SERVER_BUSY", "Wait for Agda jobs to finish before upgrading");
+        if (!restart) throw new ApplicationError("UPGRADE_UNAVAILABLE", "This embedding does not provide lifecycle controls");
+        return structuredToolResult({ data: await upgradeWorker(action, "version" in call ? call.version as string : undefined) });
+      } catch (error: unknown) { return failedToolResult(error); }
+    });
+  }
 
   server.registerTool("agda_restart", {
     description: "Restart Agda sessions or the supervised MCP worker while keeping the connection. Requires idle requests/jobs; invalidates all workspace, goal and job handles. Does not install updates or edit files.",

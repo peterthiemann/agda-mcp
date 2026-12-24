@@ -119,7 +119,7 @@ try {
     const resources = await client.listResources();
     assert.equal(resources.resources.length, skill.resources.length);
     if (modern) assert.equal(client.getProtocolEra(), "modern");
-    assert.equal((await client.listTools()).tools.length, 19);
+    assert.equal((await client.listTools()).tools.length, 23);
     console.log(`Packed ${modern ? "modern" : "v1 legacy"} install: discovery and all digests verified without Agda`);
   } finally {
     await client.close();
